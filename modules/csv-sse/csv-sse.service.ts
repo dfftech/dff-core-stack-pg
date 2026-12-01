@@ -62,6 +62,10 @@ async function processCsv(
   parser.on('data-invalid', context.collectRecordError);
   byteLimitedBody.pipe(parser);
 
+  // NOTE: do not use `parser.destroyed` to detect an early stop — Node auto-destroys a
+  // stream once `for await` finishes consuming it, so it is true even on a normal end.
+  let stoppedEarly = false;
+
   try {
     for await (const row of parser) {
       context.processed += 1;
@@ -88,13 +92,14 @@ async function processCsv(
         (input.batchNo !== undefined && context.batches >= input.batchNo) ||
         (input.maxBatches !== undefined && context.batches >= input.maxBatches)
       ) {
+        stoppedEarly = true;
         byteLimitedBody.destroy();
         parser.destroy();
         break;
       }
     }
 
-    if (!parser.destroyed && context.batch.length > 0) {
+    if (!stoppedEarly && context.batch.length > 0) {
       context.batches += 1;
       await publishCsvBatch(
         input.topic,

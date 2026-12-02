@@ -62,12 +62,19 @@ async function processCsv(
   parser.on('data-invalid', context.collectRecordError);
   byteLimitedBody.pipe(parser);
 
-  // NOTE: do not use `parser.destroyed` to detect an early stop — Node auto-destroys a
-  // stream once `for await` finishes consuming it, so it is true even on a normal end.
-  let stoppedEarly = false;
+  // A full batch is held back until we know more rows follow, so the final batch can be
+  // sent with ACTION_COMPLETED instead of a separate empty completion message.
+  let pending: PendingBatch | null = null;
+  const publish = (event: string, batch: PendingBatch) =>
+    publishCsvBatch(input.topic, event, batch, context.recordErrors, kafkaContext, input.batchSize, input.key);
 
   try {
     for await (const row of parser) {
+      if (pending) {
+        await publish(ConstKeys.PROCESSING, pending);
+        pending = null;
+      }
+
       context.processed += 1;
       if (context.processed > MAX_CSV_ROWS) throw new CsvProcessingError('CSV_ROW_LIMIT_EXCEEDED');
 
@@ -77,51 +84,23 @@ async function processCsv(
       if (context.processed % input.batchSize !== 0) continue;
 
       context.batches += 1;
-      if (wantCurrentBatch) {
-        await publishCsvBatch(
-          input.topic,
-          context.batch.splice(0),
-          context.processed,
-          context.recordErrors,
-          kafkaContext,
-          input.batchSize,
-          input.key
-        );
-      }
+      if (wantCurrentBatch) pending = { data: context.batch.splice(0), processed: context.processed };
       if (
         (input.batchNo !== undefined && context.batches >= input.batchNo) ||
         (input.maxBatches !== undefined && context.batches >= input.maxBatches)
       ) {
-        stoppedEarly = true;
         byteLimitedBody.destroy();
         parser.destroy();
         break;
       }
     }
 
-    if (!stoppedEarly && context.batch.length > 0) {
+    // Final message: the held full batch, the leftover partial batch, or empty data.
+    if (context.batch.length > 0) {
       context.batches += 1;
-      await publishCsvBatch(
-        input.topic,
-        context.batch.splice(0),
-        context.processed,
-        context.recordErrors,
-        kafkaContext,
-        input.batchSize,
-        input.key
-      );
+      pending = { data: context.batch.splice(0), processed: context.processed };
     }
-
-    await kafkaPublish(input.topic, input.key, {
-      event: ConstKeys.ACTION_COMPLETED,
-      requestId: kafkaContext.requestId,
-      tenant: kafkaContext.tenant,
-      branch: kafkaContext.branch,
-      limit: input.batchSize,
-      processed: context.processed,
-      data: [],
-      error: takeRecordErrors(context.recordErrors),
-    });
+    await publish(ConstKeys.ACTION_COMPLETED, pending ?? { data: [], processed: context.processed });
   } catch (error) {
     byteLimitedBody.destroy();
     parser.destroy();
@@ -167,17 +146,22 @@ type CsvKafkaContext = {
   branch?: string;
 };
 
+type PendingBatch = {
+  data: Record<string, string>[];
+  processed: number;
+};
+
 async function publishCsvBatch(
   topic: string,
-  data: Record<string, string>[],
-  processed: number,
+  event: string,
+  { data, processed }: PendingBatch,
   recordErrors: CsvSseRecordError[],
   kafkaContext: CsvKafkaContext,
   limit: number,
   key: string | null
 ): Promise<void> {
   await kafkaPublish(topic, key, {
-    event: ConstKeys.PROCESSING,
+    event,
     requestId: kafkaContext.requestId,
     tenant: kafkaContext.tenant,
     branch: kafkaContext.branch,

@@ -11,7 +11,8 @@
 # `maxBatches` optionally stops after that many emitted batches.
 # `batchNo` optionally emits only the specified batch.
 # The immediate response has status `DOWNLOAD_STARTED`. Kafka messages contain
-# `requestId` and PROCESSING batches followed by ACTION_COMPLETED, or
+# `requestId` and PROCESSING batches; the last batch is sent as ACTION_COMPLETED
+# (with its rows in `data`), or
 # OPERATION_FAILED on error. `requestId` is the request body's `uploadId`.
 POST {{hosturl}}/csv-sse
 Content-Type: application/json

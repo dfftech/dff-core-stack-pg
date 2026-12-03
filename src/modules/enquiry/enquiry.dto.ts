@@ -10,6 +10,7 @@ export class EnquiryDto {
     phone: t.Optional(t.String()),
     summary: t.Optional(t.String()),
     fileUrl: t.Optional(t.String()),
+    data: t.Optional(t.Record(t.String(), t.Any())),
     active: t.Optional(t.Boolean()),
   });
 

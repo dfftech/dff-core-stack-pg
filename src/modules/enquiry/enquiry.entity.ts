@@ -1,4 +1,4 @@
-import { boolean, pgTable, text, timestamp, varchar } from "drizzle-orm/pg-core";
+import { boolean, jsonb, pgTable, text, timestamp, varchar } from "drizzle-orm/pg-core";
 
 export const enquiryEntity = pgTable("enquiries", {
   id: varchar("id", { length: 255 }).primaryKey(),
@@ -8,6 +8,7 @@ export const enquiryEntity = pgTable("enquiries", {
   phone: varchar("phone", { length: 50 }),
   summary: text("summary"),
   file_url: text("file_url"),
+  data: jsonb("data").$type<Record<string, unknown>>(),
   created_by: varchar("created_by", { length: 255 }).notNull().default("System"),
   updated_by: varchar("updated_by", { length: 255 }).notNull().default("System"),
   created_at: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

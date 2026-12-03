@@ -1,27 +1,36 @@
 {
   "name": "dff-core-stack-pg",
   "private": true,
-  "version": "0.3.1",
-  "description": "Encore Typescript Starter",
+  "version": "0.4.0",
+  "description": "DFF core stack: Bun + Elysia 2 service on shared-lib-pg",
   "license": "MPL-2.0",
   "type": "module",
+  "module": "src/main.ts",
+  "engines": {
+    "bun": ">=1.3.0"
+  },
+  "scripts": {
+    "dev": "bun --watch src/main.ts",
+    "start": "bun src/main.ts",
+    "typecheck": "bun x --bun tsc --noEmit -p tsconfig.json",
+    "test": "bun test tests"
+  },
   "devDependencies": {
-    "@types/node": "20.12.7",
+    "@types/bun": "1.4.5",
     "@types/nodemailer": "8.0.2",
     "@types/pg": "8.23.1",
-    "typescript": "5.4.5"
+    "typescript": "5.9.3"
   },
   "dependencies": {
-    "dff-util": "1.4.5",
+    "dff-util": "1.5.0",
     "drizzle-orm": "0.45.4",
-    "encore.dev": "1.58.8",
+    "elysia": "2.0.0-rc.3",
     "fast-csv": "5.0.8",
     "kafkajs": "2.2.4",
     "marked": "18.2.0",
     "nodemailer": "10.5.0",
-    "pg": "8.23.1"
-  },
-  "scripts": {
-    "start": "encore run"
+    "pg": "8.23.1",
+    "shared-lib-pg": "0.0.1",
+    "typebox": "1.4.7"
   }
 }

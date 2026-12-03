@@ -1,10 +1,12 @@
 # dff-core-stack-pg
 
-Encore.ts + Drizzle (PostgreSQL) core stack. Utils come from **dff-util** (`CallHbs`, `CallLangText`, `LangCountryCode`, mappers).
+Bun + Elysia 2 + Drizzle (PostgreSQL) core stack, built on **[shared-lib-pg](https://www.npmjs.com/package/shared-lib-pg)** (application, multi-tenant database, request context, Kafka logs, JWT). Utils come from **dff-util** (`CallHbs`, `CallLangText`, `LangCountryCode`, mappers).
 
-Typical headers: `Authorization: Bearer <jwt>`, `x-tenant-id: <tenant>`, optional `x-branch-id: <branch>` (read in `LoggingMiddleware`, logged as `branch_id`, available via `branch_id()` from `utils/app-util`, forwarded by `AppHttp`).
+Layout: `src/main.ts` starts the `Application`; `src/config.ts` is the only file that reads env; `src/modules.ts` lists the modules; each module in `src/modules/{x}/` has `{x}.module.ts` → `{x}.controller.ts` → `{x}.service.ts` → `{x}.repository.ts` (+ `dto`, `mapper`, `entity`), following shared-lib-pg's `CODING_RULES.md`.
 
-Every successful response is a `ResponseType` from `dff-util` and carries `meta`: `{ requestId, timestamp, duration }` (`duration` in milliseconds). `LoggingMiddleware` adds it to every response (handlers do not build it); a `meta` value a handler sets itself, such as `requestId` in `query-report`, is kept. `ResponseType` is built only in `*.api.ts` (each handler has its own try/catch); services return plain data and throw `AppError(code)` for expected failures.
+Typical headers: `Authorization: Bearer <jwt>`, `x-tenant-id: <tenant>`, optional `x-branch-id: <branch>` (read by shared-lib-pg's `appPlugin`, logged as `branch_id`, available via `branch_id()` from `shared-lib-pg`, forwarded by `AppHttp`).
+
+Every successful response is a `ResponseType` from `dff-util` and carries `meta`: `{ requestId, timestamp, duration }` (`duration` in milliseconds). `appPlugin` adds it to every response (handlers do not build it); a `meta` value a handler sets itself, such as `requestId` in `query-report`, is kept. `ResponseType` is built only in controllers; services return plain data and throw `AppError(code)` for expected failures, which `appPlugin` turns into `{ data: null, error: code }`.
 
 REST Client request files live under `docs/rest/` (one `.rest` file per module).
 
@@ -32,9 +34,13 @@ echo $CORE_DB_URL
 ```
 
 ```sh
-bun start
-# or: encore run
+bun install
+bun run dev      # watch mode
+bun start        # production
+bun run typecheck
 ```
+
+Port: `PORT` (default 4000). Other settings: see `.env.example` and `src/config.ts`.
 
 Health (`:id` is the tenant):
 
@@ -81,7 +87,7 @@ Nodemailer uses: `host`, `port`, `username`, `password`, `secure`, `service` (on
 
 `enabled`, `bucket`, `region`, `access_key`, `secret_key`, `endpoint`, `base_url`, `folder`, `expires` (seconds), `acl` (`public-read` vs `private`).
 
-If `bucket` + `access_key` + `secret_key` are set, URLs are AWS SigV4. Otherwise Encore buckets `sss-files` (public) and `sss-files-private` (private). Empty `endpoint` / `base_url` is fine: public download falls back to Encore `publicUrl` or virtual-hosted S3. For AWS Canada: `region` `ca-central-1`, `endpoint` `https://s3.ca-central-1.amazonaws.com`, `base_url` `https://{bucket}.s3.ca-central-1.amazonaws.com`.
+If `bucket` + `access_key` + `secret_key` are set, URLs are AWS SigV4. Otherwise `/sss-url` replies `{ data: null, error: "S3_NOT_CONFIGURED" }` (the Encore-managed `sss-files` buckets no longer exist). Empty `endpoint` / `base_url` is fine: public download falls back to virtual-hosted S3. For AWS Canada: `region` `ca-central-1`, `endpoint` `https://s3.ca-central-1.amazonaws.com`, `base_url` `https://{bucket}.s3.ca-central-1.amazonaws.com`.
 
 ### Env fallback (SMTP / S3)
 
@@ -270,7 +276,7 @@ OTP CRUD: `POST /otp-verification-save`, `POST /otp-verification-search`, `GET /
 | | Public | Private |
 | --- | --- | --- |
 | Upload | signed PUT | signed PUT |
-| Download | `base_url` or Encore `publicUrl` | signed GET (`expires`) |
+| Download | `base_url` or the S3 object URL | signed GET (`expires`) |
 
 Object key: `{folder}/{kebab-provider}/{kebab-type}/{name}-{uuid}{ext}`.
 

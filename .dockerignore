@@ -1,6 +1,4 @@
 node_modules
-.encore
-encore.gen
 .git
 .DS_Store
 *.tsbuildinfo

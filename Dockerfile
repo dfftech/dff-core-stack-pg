@@ -1,45 +1,19 @@
-FROM oven/bun:1-slim AS encore-fetch
-# Keep the CLI compatible with the installed encore.dev package.
-ARG ENCORE_CLI_VERSION=latest
-ARG ENCORE_CLI_CACHE=0
-ENTRYPOINT []
-ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-       -o Dpkg::Options::="--force-confold" \
-       ca-certificates curl tar \
-    && rm -rf /var/lib/apt/lists/*
-RUN mkdir -p /out/.encore \
-    && : "${ENCORE_CLI_CACHE}" \
-    && if [ "${ENCORE_CLI_VERSION}" = "latest" ]; then \
-         ENCORE_CLI_VERSION="$(curl -fsSL https://api.github.com/repos/encoredev/encore/releases/latest \
-           | sed -n 's/.*"tag_name": "v\([^"]*\)".*/\1/p' | head -n1)"; \
-       fi \
-    && echo "Installing Encore CLI ${ENCORE_CLI_VERSION}" \
-    && curl -fsSL "https://d2f391esomvqpi.cloudfront.net/encore-${ENCORE_CLI_VERSION}-linux_amd64.tar.gz" | tar -xz -C /out/.encore \
-    && chmod +x /out/.encore/bin/encore \
-    && /out/.encore/bin/encore version update
-
-FROM node:lts-slim
-ENTRYPOINT []
-
-COPY --from=encore-fetch /out/.encore /root/.encore
-
-ENV PATH="/root/.encore/bin:${PATH}"
-ENV DISABLE_ENCORE_TELEMETRY=1
+FROM oven/bun:1.4.5-slim AS deps
 ENV CI=1
-
 WORKDIR /app
-
 COPY package.json ./
-# Encore's TS toolchain shells out to npm/node, so use a Node base image.
-RUN npm install --no-package-lock --no-audit --no-fund
+RUN bun install --production --ignore-scripts \
+    && rm -rf node_modules/typescript node_modules/@types node_modules/.bin/tsc node_modules/.bin/tsserver \
+    && rm -rf /root/.bun/install/cache
 
-COPY . .
-RUN encore check
-
+FROM oven/bun:1.4.5-distroless
 ENV NODE_ENV=production
 ENV PORT=8080
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json tsconfig.json ./
+COPY src ./src
+USER 65532:65532
 EXPOSE 8080
-
-CMD ["encore", "run", "--watch=false", "--browser=never", "--listen", "0.0.0.0", "-p", "8080"]
+ENTRYPOINT ["/usr/local/bin/bun"]
+CMD ["src/main.ts"]

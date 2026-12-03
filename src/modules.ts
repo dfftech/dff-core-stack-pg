@@ -1,0 +1,62 @@
+import type { ModuleDefinition } from "shared-lib-pg";
+import { AddressModule } from "./modules/address/address.module.ts";
+import { AppConstantModule } from "./modules/app-constant/app-constant.module.ts";
+import { AppSettingModule } from "./modules/app-setting/app-setting.module.ts";
+import { AuthModule } from "./modules/auth/auth.module.ts";
+import { AuthorizationModule } from "./modules/authorization/authorization.module.ts";
+import { CsvSseModule } from "./modules/csv-sse/csv-sse.module.ts";
+import { EnquiryModule } from "./modules/enquiry/enquiry.module.ts";
+import { HealthModule } from "./modules/health/health.module.ts";
+import { JwtModule } from "./modules/jwt/jwt.module.ts";
+import { LocaleModule } from "./modules/locale/locale.module.ts";
+import { MailModule } from "./modules/mail/mail.module.ts";
+import { MappingEntityModule } from "./modules/mapping-entity/mapping-entity.module.ts";
+import { MappingModule } from "./modules/mapping/mapping.module.ts";
+import { MenuAccessModule } from "./modules/menu-access/menu-access.module.ts";
+import { MenuGroupModule } from "./modules/menu-group/menu-group.module.ts";
+import { MenuLinkModule } from "./modules/menu-link/menu-link.module.ts";
+import { MenuRoleModule } from "./modules/menu-role/menu-role.module.ts";
+import { OtpVerificationModule } from "./modules/otp-verification/otp-verification.module.ts";
+import { ProfileAddressModule } from "./modules/profile-address/profile-address.module.ts";
+import { ProfileHashModule } from "./modules/profile-hash/profile-hash.module.ts";
+import { ProfileModule } from "./modules/profile/profile.module.ts";
+import { QueryListModule } from "./modules/query-list/query-list.module.ts";
+import { QueryLoadModule } from "./modules/query-load/query-load.module.ts";
+import { QueryReportModule } from "./modules/query-report/query-report.module.ts";
+import { SiteContentModule } from "./modules/site-content/site-content.module.ts";
+import { SssModule } from "./modules/sss/sss.module.ts";
+import { TemplateModule } from "./modules/template/template.module.ts";
+import { TranslationModule } from "./modules/translation/translation.module.ts";
+import { UploadFileModule } from "./modules/upload-file/upload-file.module.ts";
+
+export const MODULES: ModuleDefinition[] = [
+  { name: "health", module: HealthModule },
+  { name: "address", module: AddressModule },
+  { name: "app-constant", module: AppConstantModule },
+  { name: "app-setting", module: AppSettingModule },
+  { name: "auth", module: AuthModule },
+  { name: "authorization", module: AuthorizationModule },
+  { name: "csv-sse", module: CsvSseModule },
+  { name: "enquiry", module: EnquiryModule },
+  { name: "jwt", module: JwtModule },
+  { name: "locale", module: LocaleModule },
+  { name: "mail", module: MailModule },
+  { name: "mapping", module: MappingModule },
+  { name: "mapping-entity", module: MappingEntityModule },
+  { name: "menu-access", module: MenuAccessModule },
+  { name: "menu-group", module: MenuGroupModule },
+  { name: "menu-link", module: MenuLinkModule },
+  { name: "menu-role", module: MenuRoleModule },
+  { name: "otp-verification", module: OtpVerificationModule },
+  { name: "profile", module: ProfileModule },
+  { name: "profile-address", module: ProfileAddressModule },
+  { name: "profile-hash", module: ProfileHashModule },
+  { name: "query-list", module: QueryListModule },
+  { name: "query-load", module: QueryLoadModule },
+  { name: "query-report", module: QueryReportModule },
+  { name: "site-content", module: SiteContentModule },
+  { name: "sss", module: SssModule },
+  { name: "template", module: TemplateModule },
+  { name: "translation", module: TranslationModule },
+  { name: "upload-file", module: UploadFileModule },
+];

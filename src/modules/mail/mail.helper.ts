@@ -72,7 +72,7 @@ export class MailHelper {
 
     const settingData = await this.appSettingService.DataByIdService(SETTING_SMTP);
 
-    const service = "graph";
+    const { service } = MailHelper.LoadSmtp(settingData);
     const html = await marked.parse(markdown);
     if (service.toLowerCase() === "graph") {
       const sender = settingText(settingData, "graph_sender") || serviceConfig.mailGraph.sender || "";

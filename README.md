@@ -8,7 +8,20 @@ Typical headers: `Authorization: Bearer <jwt>`, `x-tenant-id: <tenant>`, optiona
 
 Every successful response is a `ResponseType` from `dff-util` and carries `meta`: `{ requestId, timestamp, duration }` (`duration` in milliseconds). `appPlugin` adds it to every response (handlers do not build it); a `meta` value a handler sets itself, such as `requestId` in `query-report`, is kept. `ResponseType` is built only in controllers; services return plain data and throw `AppError(code)` for expected failures, which `appPlugin` turns into `{ data: null, error: code }`.
 
-REST Client request files live under `docs/rest/` (one `.rest` file per module).
+REST Client request files live under `docs/rest/` (one `.rest` file per module). Module conventions for people and coding agents are in `docs/skills.md`.
+
+## Contents
+
+[Prerequisites](#prerequisites) · [Run](#run) · [Docker](#docker) · [Environment variables](#environment-variables) · [Common conventions](#common-conventions) · [Health](#health) · [App settings](#app-settings) · [App constants](#app-constants) · [Query load / list / report](#query-load-constants-and-settings) · [Locale](#locale) · [Site content](#site-content) · [Translation](#translation) · [Templates and mail](#templates-and-mail) · [Auth](#auth-and-mail) · [OTP](#otp-verification) · [JWT](#jwt) · [Profile](#profile) · [Address](#address-and-profile-address) · [Enquiry](#enquiry) · [Menus](#menus-and-access) · [S3 / SSS](#s3--sss) · [Upload file](#upload-file) · [CSV SSE](#csv-sse) · [Mapping](#mapping) · [Authorization](#authorization) · [Known limitations](#known-limitations) · [REST Client requests](#rest-client-requests)
+
+---
+
+## Prerequisites
+
+- [Bun](https://bun.sh) 1.3 or newer (the Docker image uses 1.4.5).
+- PostgreSQL. The service reads its tables through the connection in `CORE_DB_URL` (one schema per tenant is possible through `search_path`, see below). This repository does **not** contain migrations or seed SQL; create the schema and seed rows (locales, templates, site content, query definitions, menu data) from your database project.
+- Kafka, only for `/csv-sse` and optional request logs (`CORE_KAFKA_LOG_SEND=true`).
+- An SMTP or Microsoft Graph account for mail, and an S3-compatible bucket for `/sss-url`, both optional.
 
 ---
 
@@ -17,6 +30,8 @@ REST Client request files live under `docs/rest/` (one `.rest` file per module).
 ```sh
 export BASE_NAME=CORE
 export CORE_DB_URL='postgresql://postgres:postgres@localhost:5432/public'
+export CORE_API_JWT_SECRET='<long random string>'   # required in practice, see "Environment variables"
+export CORE_ENCRYPT_KEY='<64 hex chars>'            # required in practice, see "Environment variables"
 export CORE_LOG_MASK_KEYS='email,mobile,tel_code,telCode,phone,password,token,authorization,pic,secret'
 echo $CORE_DB_URL
 # SMTP / S3: fill app_settings rows (do not put secrets in git)
@@ -40,9 +55,81 @@ bun start        # production
 bun run typecheck
 ```
 
-Port: `PORT` (default 4000). Other settings: see `.env.example` and `src/config.ts`.
+Port: `PORT` (default 4000). Other settings: see [Environment variables](#environment-variables), `.env.example` and `src/config.ts`.
 
-Health (`:id` is the tenant):
+`bun run typecheck` runs `tsc --noEmit`. `bun test` is wired to a `tests/` folder, which does not exist yet, so there are no automated tests today.
+
+---
+
+## Docker
+
+```sh
+docker build -t dff-core-stack-pg .
+docker run --rm -p 8080:8080 \
+  -e BASE_NAME=CORE \
+  -e CORE_DB_URL='postgresql://user:pass@host:5432/db' \
+  -e CORE_API_JWT_SECRET='...' \
+  -e CORE_ENCRYPT_KEY='...' \
+  dff-core-stack-pg
+```
+
+The image is a two-stage build on `oven/bun` (production dependencies in the first stage, distroless runtime, non-root user `65532`). It sets `PORT=8080`, so map port 8080 (the local default without Docker is 4000). `.dockerignore` excludes `.env*` and `docs`. Only `package.json` is copied for the install, so dependencies are resolved at build time (the lockfile is git-ignored).
+
+---
+
+## Environment variables
+
+Every variable except `BASE_NAME`, `PORT` and `HOST` is named `${BASE_NAME}_<KEY>` (with `BASE_NAME=CORE`, `DB_URL` becomes `CORE_DB_URL`). `src/config.ts` is the only file that reads the environment. `.env.example` lists the common ones.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `BASE_NAME` | `-` | Prefix for all other names (upper-cased) |
+| `PORT` | `4000` | HTTP port |
+| `HOST` | `0.0.0.0` | Bind address |
+| `<P>_SERVICE_NAME` | `dff-core-stack-pg` | Service name in logs |
+| `<P>_MODULES_DISABLED` | empty | Comma separated module names (as in `src/modules.ts`) to skip |
+| `<P>_DB_URL` | empty | PostgreSQL URL; schema through `?options=-c%20search_path%3D<schema>` |
+| `<P>_DB_POOL_SIZE` | `10` | Pool size |
+| `<P>_DB_IDLE_TIMEOUT_MS` | `20000` | Idle connection timeout |
+| `<P>_DB_CONNECT_TIMEOUT_MS` | `10000` | Connect timeout |
+| `<P>_DB_TENANT_EVENTS` | `true` | Tenant events in shared-lib-pg |
+| `<P>_API_JWT_SECRET` | `API_JWT_SECRET` | JWT signing secret. **Always set your own.** |
+| `<P>_API_JWT_KEY` | `API_JWT_KEY` | JWT key name |
+| `<P>_API_JWT_EXPIRES_IN` | `900` | Token lifetime, seconds |
+| `<P>_API_JWT_MAX_EXPIRES_IN` | `36000` | Longest period a token can be regenerated, seconds |
+| `<P>_ENCRYPT_KEY` | built-in key | 32-byte hex key for password encryption (profile-hash). **Always set your own;** the built-in key is public in the source. |
+| `<P>_LOG_LEVEL` | `info` | Log level |
+| `<P>_LOG_RESPONSE` | `true` | Log response bodies |
+| `<P>_LOG_MASK_KEYS` | empty | Extra keys to mask, added to the shared-lib-pg defaults |
+| `<P>_KAFKA_BROKERS` | `192.168.1.2:29094` | Comma separated brokers. Set this explicitly. |
+| `<P>_KAFKA_CLIENT_ID` | `dff-core-stack-pg` | Kafka client id |
+| `<P>_KAFKA_SSL` | `false` | TLS to Kafka |
+| `<P>_KAFKA_USERNAME` / `_PASSWORD` / `_SASL_MECHANISM` | empty / empty / `plain` | SASL login. Without a user the service logs an error at start and connects unauthenticated. |
+| `<P>_KAFKA_LOG_SEND` | `false` | Ship request logs to Kafka |
+| `<P>_KAFKA_LOG_TOPIC` | `app-logs` | Log topic |
+| `<P>_KAFKA_LOG_FLUSH_MS` / `_BATCH_SIZE` / `_QUEUE_MAX` | `500` / `200` / `10000` | Log batching |
+| `<P>_API_BASE_URL` | empty | Base URL for calls to other services |
+| `<P>_MAIL_*` | see [Env fallback](#env-fallback-smtp--s3) | SMTP fallbacks |
+| `<P>_MAIL_GRAPH_TENANT_ID` / `_CLIENT_ID` / `_CLIENT_SECRET` / `_SENDER` | empty | Microsoft Graph mail fallbacks |
+| `<P>_S3_*` | see [Env fallback](#env-fallback-smtp--s3) | S3 fallbacks |
+
+---
+
+## Common conventions
+
+- **Routes:** `POST /{module}-save`, `POST /{module}-search`, `GET /{module}-entity/:id`. Extra routes are listed per module below.
+- **Search body** (shared by most `-search` routes): `limit`, `skip`, `orderBy`, `order`, `searchTerm`, `active`, `filters` (a JSON string). The menu modules take `page` instead of `skip`.
+- **Errors:** an expected failure returns `{ data: null, error: "<CODE>" }`. Codes you may see include `INVALID_DATA`, `RECORD_NOT_EXISTS`, `MAIL_NOT_CONFIGURED`, `S3_NOT_CONFIGURED`, `INVALID_ROLES`, `INVALID_CONSTANT_ID`, `INVALID_SITE_CONTENT_MARKDOWN`, `INVALID_CSV_URL`, `INVALID_CSV_TOPIC`, `INVALID_BATCH_SIZE`, `CSV_DOWNLOAD_FAILED`, `CSV_FILE_TOO_LARGE`, `QUERY_BUILD_ERROR: ...`, `EXECUTION_ERROR: ...`.
+- **Audit columns:** saves set `created_at/by` and `updated_at/by` from the session user (`System` when there is none).
+- **Optimistic update check:** some saves (profile, profile-hash) accept `updatedAt`; a mismatch with the stored value is rejected.
+- **Empty bodies:** a request with a JSON content type and no body is treated as `{}`, and `null` fields in a JSON object body are dropped before validation.
+- **Disabling modules:** list names in `<P>_MODULES_DISABLED`.
+
+---
+
+## Health
+
+`GET /health/:id` (`:id` is the tenant). Optional `?query=...` is echoed back. Returns `{ message, tenant, version, query }`.
 
 ```sh
 curl -s http://localhost:4000/health/YOUR_TENANT_ID
@@ -74,14 +161,14 @@ Lookup values (persona, language, order status, ...) stored in `app_constants`. 
 
 | Setting id | Used by |
 | --- | --- |
-| `integration_smtp` | `POST /mail-send` (nodemailer) |
+| `integration_smtp` | `POST /mail-send` (Microsoft Graph credentials plus SMTP fields, see "Templates and mail") |
 | `integration_s3_public` | `GET /sss-url?fileName=&type=` |
 | `integration_s3_private` | `GET /sss-url?fileName=&private=true&type=` (`type` mandatory; `provider` from tenant/branch headers → kebab-case folders) |
 | `branding_company` | Auth emails (`logo_url`, app/company name) |
 
 ### SMTP (`integration_smtp` `data`)
 
-Nodemailer uses: `host`, `port`, `username`, `password`, `secure`, `service` (only if `host` is empty), `from_email`, `from_name`. `encryption` of `ssl` (or port `465`) sets `secure`. Stored but unused by the helper: `enabled`, `require_tls`, `reply_to`.
+The `service` field chooses the transport: `graph` sends through Microsoft Graph, anything else (or empty) sends through SMTP with nodemailer. Nodemailer uses: `host`, `port`, `username`, `password`, `secure`, `service` (only if `host` is empty), `from_email`, `from_name`. `encryption` of `ssl` (or port `465`) sets `secure`. Stored but unused by the helper: `enabled`, `require_tls`, `reply_to`.
 
 ### S3 (`integration_s3_public` / `integration_s3_private` `data`)
 
@@ -142,7 +229,9 @@ GET /query-load/PROFILE?persona=admin&active=true
 GET /query-load/LANG
 ```
 
-Also: `GET /query-report/:id`, `GET /query-list/:id`. Each is its own module (`query-load`, `query-list`, `query-report`) with tables `query_loads`, `query_lists`, `query_reports`.
+Also: `GET /query-report/:id` (runs a saved query from `query_reports` and returns `{ data, queryId }`) and `GET /query-list/:id` (adds `ORDER BY` / `LIMIT` / `OFFSET`; returns `{ rows, col, limit, skip }`; `orderBy` accepts only plain column names with `asc` or `desc`). Each is its own module (`query-load`, `query-list`, `query-report`) with tables `query_loads`, `query_lists`, `query_reports`.
+
+Parameters from the query string are always bound as SQL parameters (`$n::text`) and never concatenated into the SQL. Every executed query is written to the log with its values filled in, so keep personal data out of query parameters.
 
 ---
 
@@ -154,7 +243,7 @@ Table `locales`. Save `{ "id": "en-US" }` and `LangCountryCode` fills name, coun
 - `POST /locale-search`
 - `GET /locale-entity/:id`
 
-Seeded locales include `en-US`, `en-CA`, `ar-SA`, `hi-IN`. Any locale known to dff-util can be saved.
+Typical seed locales are `en-US`, `en-CA`, `ar-SA`, `hi-IN` (seeds are not in this repository). Any locale known to dff-util can be saved.
 
 ---
 
@@ -170,6 +259,7 @@ Table `site_contents` (privacy policy, terms, about us, etc.). Content is **Mark
 - `GET /site-content-get/:type` (for example `/site-content-get/PRIVACY_POLICIES`) returns the latest active version of that type (versions compared numerically, so `1.10` is newer than `1.9`). `lang` is an optional query param and defaults to `en-US`; if there is no row for the requested `lang`, it falls back to `en-US`. No active row for the type returns `data: null`.
 
 Seeded in migrations `0000` and `core-0000` (`en-US`, version `1.0`).
+Seed data is not part of this repository.
 
 ---
 
@@ -221,9 +311,18 @@ Table `templates`: one row per **name + lang**. Render uses `CallHbs` with `{ da
 | POST | `/template-render` `{ templateId, lang?, data }` |
 | POST | `/mail-send` `{ templateId, lang?, data, to, subject?, attachments }` |
 
-`attachments` is an array of `{ path, cid?, filename? }`. `path` may be a local file path or an `http(s)://` URL (mapped to nodemailer's `href`). `cid` is optional and lets the attachment be referenced inline in the template via `<img src="cid:...">`.
+`attachments` is an array of `{ path, cid?, filename? }`. `path` may be a local file path or an `http(s)://` URL (mapped to nodemailer's `href`). `cid` is optional and lets the attachment be referenced inline in the template via `<img src="cid:...">`. Attachments are only sent on the SMTP path; the Graph path ignores them.
 
-Seeded templates:
+**Transport.** `MailHelper.SendMail` picks the transport per request from `service`: the `service` field of the `integration_smtp` app setting, or `<BASE_NAME>_MAIL_SERVICE` when that field is empty.
+
+| `service` value | Transport | Configuration |
+| --- | --- | --- |
+| `graph` | Microsoft Graph | `graph_tenant_id`, `graph_client_id`, `graph_client_secret`, `graph_sender` in `integration_smtp`, or env `<BASE_NAME>_MAIL_GRAPH_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_SENDER` |
+| anything else or empty | SMTP (nodemailer) | `host`, `port`, `username`, `password`, ... as above. With no `host`, `service` is used as nodemailer's provider name (for example `outlook`); with no `service` either, `outlook` is assumed |
+
+SMTP needs `username`, `password` and a from address, otherwise the call fails with `MAIL_NOT_CONFIGURED`. Note that `.env.example` sets `MAIL_SERVICE=outlook`, which selects SMTP; set it to `graph` to use Graph.
+
+Expected templates (seeded in your database, not in this repository):
 
 | Use | `templateId` | Row id |
 | --- | --- | --- |
@@ -262,7 +361,78 @@ Mail is sent when `userid` is an email. Mail errors are logged and do not fail t
 
 Also: `POST /auth-save`, `POST /auth-search`, `GET /auth-entity/:id`.
 
-OTP CRUD: `POST /otp-verification-save`, `POST /otp-verification-search`, `GET /otp-verification-entity/:id` (table `otp_verifications`).
+Passwords sent to `/auth-signin`, `/auth-signup` and `/auth-reset-password` are **Base64 encoded** by the client; the server decodes and encrypts them. Signup creates an inactive profile with role `DEFAULT_ROLE` and mails an OTP. `/auth-verify-otp` (with `navigate: true` it also returns a token) or `/auth-verify-account` activates it. Google sign-in (`POST /auth-google-signin`, or `/auth-signin` with `provider: "google"`) creates an active profile on first use.
+
+---
+
+## OTP verification
+
+Table `otp_verifications`. An OTP is 6 digits and expires after 5 minutes.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/otp-verification-save` `{ id?, uid, otp?, isVerified? }` | Create or update a row (a code is generated when `otp` is omitted) |
+| POST | `/otp-verification-search` | Paginated list |
+| GET | `/otp-verification-entity/:id` | One row (public view) |
+| POST | `/otp-verification-verify` `{ id, uid, otp }` | Verify a code. Fails for an unknown id, `uid` mismatch, already verified, expired, or wrong code |
+| GET | `/otp-verify-check?id=` | `{ exists, expired, verified, message }` |
+
+---
+
+## JWT
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/jwt-generate` `{ id, roles, email?, mobile?, name?, tenant?, expiresIn?, ... }` | Returns timestamps and the invalid-token placeholder as `token`, by design for now (see "Known limitations") |
+| POST | `/jwt-verify` `{ token }` | `{ valid, session, currentTime, createdAt, expiresAt, regenerationExpiresAt }`. An invalid token returns `valid: false` with whatever can be decoded |
+| GET | `/jwt-regenerate` | Issues a new token from the bearer token, until `regenerationExpiresAt` (`API_JWT_MAX_EXPIRES_IN`) |
+
+Tokens last `API_JWT_EXPIRES_IN` seconds (default 900). Sign-in tokens carry `id`, `email`, `mobile`, `name`, `roles`.
+
+---
+
+## Profile
+
+Table `profiles`.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/profile-save` `{ id?, name, persona, nameLang?, pic?, email?, mobile?, telCode?, roles?, active?, isEmailVerified?, isMobileVerified?, password?, provider?, updatedAt? }` | Create/update |
+| POST | `/profile-search` | Paginated list |
+| GET | `/profile-entity/:id` | One profile |
+| POST | `/profile-role-search` `{ roleId }` | Profiles that have a role |
+| POST | `/profile-role-add` `{ profileId, roleId }` | Add a role |
+| POST | `/profile-role-delete` `{ profileId, roleId }` | Remove a role |
+
+**Profile hash** (`profile_hashes`): `POST /profile-hash-save` `{ id, provider?, password?, updatedAt? }` (`id` is the profile id; `password` is Base64 and is stored encrypted), `POST /profile-hash-search`, `GET /profile-hash-entity/:id`.
+
+---
+
+## Address and profile address
+
+- `address`: `POST /address-save` `{ id?, address, type, area?, city?, state?, country?, zipCode?, lat?, lng? }`, `POST /address-search` (also filters `type`, `zipCode`, `area`, `city`, `state`, `country`), `GET /address-entity/:id`.
+- `profile-address` links a profile to an address: `POST /profile-address-save` `{ id?, profileId, addressId }`, `POST /profile-address-search` (also `profileId`, `addressId`), `GET /profile-address-entity/:id`.
+
+---
+
+## Enquiry
+
+Contact-form style records: `POST /enquiry-save` `{ id?, name, email, phone?, summary?, fileUrl?, data?, active? }`, `POST /enquiry-search`, `GET /enquiry-entity/:id`, `GET /enquiry-get`.
+
+---
+
+## Menus and access
+
+Four modules build the menu and permission model that `/authorization/:id` reads. Their search routes use `page` and `limit`.
+
+| Module | Routes | Save body |
+| --- | --- | --- |
+| `menu-group` | `POST /menu-group-save`, `POST /menu-group-search`, `GET /menu-group-entity/:id`, `DELETE /menu-group-delete?id=` | `{ id?, icon, nameLang, priority, persona, name?, active? }` |
+| `menu-link` | `POST /menu-link-save`, `POST /menu-link-search`, `GET /menu-link-entity/:id`, `DELETE /menu-link-delete?id=` | `{ id?, href, icon, nameLang, priority, menuGroupId?, persona?, name?, active? }` |
+| `menu-role` | `POST /menu-role-save`, `POST /menu-role-search`, `GET /menu-role-entity/:id`, `DELETE /menu-role-delete?id=` | `{ id?, nameLang, persona, name?, active? }` |
+| `menu-access` | `POST /menu-access-save`, `POST /menu-access-search`, `GET /menu-access-entity/:id`, `POST /menu-access-bulk-create`, `POST /menu-access-check-access`, `DELETE /menu-access-delete?id=` | `{ id?, menuRoleId, menuLinkId, read, create, update, delete, persona? }` |
+
+`/menu-access-bulk-create` takes `{ menuRoleId, menuLinks: [{ menuLinkId, read, create, update, delete }] }`. `/menu-access-check-access` takes `{ menuRoleIds: [...], menuLinkId, action }`, where `action` is `read`, `create`, `update` or `delete`.
 
 ---
 
@@ -271,7 +441,7 @@ OTP CRUD: `POST /otp-verification-save`, `POST /otp-verification-search`, `GET /
 `GET /sss-url?fileName=jwt.png&type=Assets` — public (`integration_s3_public`).
 `GET /sss-url?fileName=jwt.png&private=true&type=Profile Photos` — private (`integration_s3_private`), key `{folder}/acme-main/profile-photos/jwt-{uuid}.png`. `type` is **mandatory**.
 
-`provider` is not a query param: it is `{tenant}-{branch}` from the `x-tenant-id` / `x-branch-id` headers (`tenant_id()` / `branch_id()` in `utils/app-util`), each defaulting to `admin` — so no headers gives `admin-admin`. It is returned in the response so it can be posted to `/upload-file-save`.
+`provider` is not a query param: it is `{tenant}-{branch}` from the `x-tenant-id` / `x-branch-id` headers (`tenant_id()` / `branch_id()` from `shared-lib-pg`), each defaulting to `admin` — so no headers gives `admin-admin`. It is returned in the response so it can be posted to `/upload-file-save`.
 
 | | Public | Private |
 | --- | --- | --- |
@@ -292,9 +462,21 @@ Table `upload_files` (`modules/upload-file`). Flow: `GET /sss-url` → PUT bytes
 - `POST /upload-file-status` `{ id, status }`
 - `POST /upload-file-delete` `{ id }`
 
+## CSV SSE
+
+`POST /csv-sse` `{ uploadId, url, topic, key?, batchSize?, maxBatches?, batchNo? }` downloads a CSV from `url` in the background and publishes its rows to a Kafka topic in batches. The call returns at once with `{ message: "DOWNLOAD_STARTED", topic }`.
+
+- `topic` must match `[a-zA-Z0-9._-]+`. `key` is the optional Kafka message key.
+- `batchSize` defaults to 25 (maximum 1000). `maxBatches` stops after that many batches. `batchNo` publishes only that batch.
+- Limits: 100,000 rows and 10 GiB per file. The URL must be `http(s)`, have no credentials, must not be `localhost` or a private IPv4 range, and redirects are rejected.
+- Each Kafka message is `{ event, requestId, tenant, branch, limit, processed, data, error }`, where `requestId` is the `uploadId`. `event` is the processing value while rows are flowing, the completed value on the last message, and the failed value (with `error: [{ code }]`) if processing stops. Bad rows are reported in `error` as `{ record, rowNumber, message }`.
+- Kafka must be reachable and should use SASL (see [Environment variables](#environment-variables)).
+
+---
+
 ## Mapping
 
-Table `mappings` (`modules/mapping`; DDL in `docs/sql/mappings.sql`) — per-`type` rules describing which entity field an uploaded file maps to, and whether it is mandatory.
+Table `mappings` (`modules/mapping`; create the table in your database project, this repository has no DDL) — per-`type` rules describing which entity field an uploaded file maps to, and whether it is mandatory.
 
 - `POST /mapping-save` `{ id?, type, entityField, inputField?, isRequired?, compute?, aiSummary?, active? }` — `type` and `entityField` are **mandatory**; `inputField` is optional (nullable); `isRequired` is a flag on `entityField` itself (the mapped output), not on `inputField` — it defaults to `false` and, in `/mapping-entity-data`, is checked against `entityField`'s final resolved value regardless of whether that value came from `inputField`, `compute`, or `aiSummary`; `compute` is an optional text array (e.g. `["UPPER(value)", "TRIM(value)"]`), `aiSummary` is optional text; `id` defaults to `{type}_{entityField}_{inputField or "NA"}`.
 - `POST /mapping-batch-save` `{ items: [...] }` — saves (creates or updates) a batch of rows in one call using the same validation as `/mapping-save` for each item; returns the saved rows and `total`.
@@ -302,7 +484,7 @@ Table `mappings` (`modules/mapping`; DDL in `docs/sql/mappings.sql`) — per-`ty
 - `POST /mapping-search` `{ type?, active?, searchTerm?, limit, skip }`
 - `GET /mapping-type/:type` (all active rows of one type, ordered by `entityField`, `inputField`)
 - `POST /mapping-entity-data` `{ type, data }` — maps raw `data` (**a single JSON object**) into an entity shape using the active mapping rows for `type`. Each row resolves its value in priority order: (1) `data[inputField]` (trimmed) if present; (2) else its `compute` JS expressions in order (first non-null/undefined result wins, `data` in scope), when the row has any; (3) else `aiSummary` — **not implemented yet**, `EvaluateAiSummary` is a TODO stub that always returns `null` until an AI integration is wired up. The result is written at the dot-path `entityField` (e.g. `variant.height`), building nested objects as needed, and any `entityField` with a dot always yields its top-level container (e.g. `variant: {}`) even when every nested value is empty. Step 1 always resolves the record's own `id` first (via the `entityField: "id"` mapping row, same priority order), falling back to `"unknown"` if it has no value; every error below is prefixed `[id: <resolved id>]`. On success returns `{ data: <mapped entity>, status: "MAPPED_SUCCESSFULLY" }`. On failure always returns `{ data: null, error: "[id: <id or unknown>] <message>" }` (never throws) for: missing/blank `type`, `data` not a JSON object, no active mapping rows for `type`, a `compute` expression that throws, or a required field (`isRequired: true`) with no resolvable value — the error message names the offending field(s).
-- `POST /mapping-batch-entity-data` `{ type, items: [...] }` — a **separate API call** defined alongside `/mapping-entity-data` in `modules/mapping/mapping-entity.api.ts`/`.service.ts`, mapping several items of the same `type` in one call and reusing the same per-row resolution rules (`inputField` → `compute` → `aiSummary`) and `id`-first resolution (the shared `MapOne`/`LoadRows` helpers). **Request-level** failures throw once for the whole request and return `{ data: null, error: "[id: unknown or <first plain-object item's id>] <message>" }`: missing/blank `type`, `items` missing or not a non-empty array, or no active mapping rows for `type`. Otherwise returns `{ data: [{ id, data, error? }, ...], total: <items.length>, status: "MAPPED_SUCCESSFULLY" }` — one result per input item, in the same order. **Per-item** failures never fail the batch — each gets its own isolated `data: null` + `error` (without the `[id: ...]` prefix, since `id` is already a separate field) while every other item still maps normally: an item that isn't a JSON object (`id: "unknown"`, error `"Item must be a JSON object"`), a `compute` expression that throws, or a required field (`isRequired: true`) with no resolvable value.
+- `POST /mapping-batch-entity-data` `{ type, items: [...] }` — a **separate API call** defined alongside `/mapping-entity-data` in `modules/mapping-entity/`, mapping several items of the same `type` in one call and reusing the same per-row resolution rules (`inputField` → `compute` → `aiSummary`) and `id`-first resolution (the shared `MapOne`/`LoadRows` helpers). **Request-level** failures throw once for the whole request and return `{ data: null, error: "[id: unknown or <first plain-object item's id>] <message>" }`: missing/blank `type`, `items` missing or not a non-empty array, or no active mapping rows for `type`. Otherwise returns `{ data: [{ id, data, error? }, ...], total: <items.length>, status: "MAPPED_SUCCESSFULLY" }` — one result per input item, in the same order. **Per-item** failures never fail the batch — each gets its own isolated `data: null` + `error` (without the `[id: ...]` prefix, since `id` is already a separate field) while every other item still maps normally: an item that isn't a JSON object (`id: "unknown"`, error `"Item must be a JSON object"`), a `compute` expression that throws, or a required field (`isRequired: true`) with no resolvable value.
 
 ---
 
@@ -318,8 +500,25 @@ Response `data` is a menu tree sorted by `priority`:
 
 ---
 
+## Known limitations
+
+These are current behaviours of the code, listed so nobody is surprised. They are tracked for fixing and should be reviewed before production use.
+
+- `POST /jwt-generate` does not sign a token; it returns the invalid-token placeholder in `token`. This is intentional for now and will change later. Sign-in endpoints issue real tokens.
+- Mail attachments are ignored when the transport is Graph.
+- `POST /auth-google-signin` decodes the Google ID token but does not verify its signature, issuer or audience. Do not expose it publicly until verification is added.
+- If `ENCRYPT_KEY` or `API_JWT_SECRET` is not set, the service falls back to built-in defaults that are public in the source.
+- Passwords are stored with reversible AES-256-CBC encryption (not a one-way hash).
+- OTPs are generated with `Math.random()` and failed attempts are not rate limited.
+- Mapping `compute` expressions are evaluated as JavaScript on the server. Access to the mapping save routes is restricted at server level, so only trusted callers can write them.
+- `aiSummary` mappings are a stub and always return `null`.
+- The repository has no migrations, seed SQL, lockfile or automated tests.
+- `elysia` is pinned to a release candidate (`2.0.0-rc.3`) and `shared-lib-pg` to `0.0.1`.
+
+---
+
 ## REST Client requests
 
 One file per module in `docs/rest/` for the VS Code REST Client extension. Set `@hosturl`, `@authToken` and `@xTenantId` at the top of a file, then use "Send Request" above each `###` block.
 
-`docs/rest/address.rest`, `docs/rest/app-constant.rest`, `docs/rest/app-setting.rest`, `docs/rest/auth.rest`, `docs/rest/enquiry.rest`, `docs/rest/health.rest`, `docs/rest/locale.rest`, `docs/rest/mail.rest`, `docs/rest/mapping.rest`, `docs/rest/menu-access.rest`, `docs/rest/menu-group.rest`, `docs/rest/menu-link.rest`, `docs/rest/menu-role.rest`, `docs/rest/otp-verification.rest`, `docs/rest/profile.rest`, `docs/rest/profile-address.rest`, `docs/rest/profile-hash.rest`, `docs/rest/query-list.rest`, `docs/rest/query-load.rest`, `docs/rest/query-report.rest`, `docs/rest/site-content.rest`, `docs/rest/sss.rest`, `docs/rest/template.rest`, `docs/rest/translation.rest`, `docs/rest/upload-file.rest`.
+Files, each as `docs/rest/<name>.rest`: `address`, `app-constant`, `app-setting`, `auth`, `authorization`, `csv-sse`, `enquiry`, `health`, `jwt`, `locale`, `mail`, `mapping`, `menu-access`, `menu-group`, `menu-link`, `menu-role`, `otp-verification`, `profile`, `profile-address`, `profile-hash`, `query-list`, `query-load`, `query-report`, `site-content`, `sss`, `template`, `translation`, `upload-file`.

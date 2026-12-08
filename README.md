@@ -417,7 +417,14 @@ Table `profiles`.
 
 ## Enquiry
 
-Contact-form style records: `POST /enquiry-save` `{ id?, name, email, phone?, summary?, fileUrl?, data?, active? }`, `POST /enquiry-search`, `GET /enquiry-entity/:id`, `GET /enquiry-get`.
+Contact-form style records (table `enquiries`).
+
+- `POST /enquiry-save` `{ id?, name, email, phone?, summary?, type?, fileUrl?, data?, active? }`
+- `POST /enquiry-search` (active only; optional `searchTerm` on name, email, phone; `filters` is a JSON string, for example `"{\"type\":\"contact_us\"}"`)
+- `GET /enquiry-entity/:id`
+- `GET /enquiry-get` returns the latest active enquiry; the optional `?type=` query narrows it to that `type`
+
+`type` classifies the enquiry (for example `contact_us`). It is trimmed and lower-cased, with no length limit in the API (the column is `text`). When it is omitted or blank on save it defaults to `contact_us`; on update an omitted `type` keeps the stored value. `/enquiry-search` (`filters.type`) and `/enquiry-get` normalise `type` the same way, and `/enquiry-get` returns the latest active enquiry of any type when `type` is omitted. The column is `type text default 'contact_us'`. Add it with `ALTER TABLE enquiries ADD COLUMN type text DEFAULT 'contact_us'` and backfill existing rows (`UPDATE enquiries SET type = 'contact_us' WHERE type IS NULL`) so `type` filters find them.
 
 ---
 

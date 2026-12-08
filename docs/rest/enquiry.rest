@@ -15,6 +15,7 @@ Content-Type: application/json
   "email": "support@example.com",
   "phone": "+1 555 010 0000",
   "summary": "Reach out to us for any queries.",
+  "type": "contact_us",
   "fileUrl": "https://example.com/enquiry.pdf",
   "data": { "source": "web" },
   "active": true
@@ -28,6 +29,7 @@ Content-Type: application/json
 
 {
   "searchTerm": "",
+  "filters": "{\"type\":\"contact_us\"}",
   "limit": 10,
   "skip": 0
 }

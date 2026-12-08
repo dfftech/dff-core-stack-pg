@@ -2,6 +2,20 @@ import { and, count, desc, eq, ilike, or, type SQL } from "drizzle-orm";
 import { DrizzleRepository, type Database, type ITransaction } from "shared-lib-pg";
 import type { EnquirySearchDto } from "./enquiry.dto.ts";
 import { enquiryEntity, type EnquiryEntity } from "./enquiry.entity.ts";
+import { EnquiryMapper } from "./enquiry.mapper.ts";
+
+type EnquiryFilters = Record<string, string | boolean>;
+
+function parseFilters(filters: string | undefined): EnquiryFilters | null {
+  if (!filters) {
+    return null;
+  }
+  try {
+    return JSON.parse(filters) as EnquiryFilters;
+  } catch {
+    return null;
+  }
+}
 
 export class EnquiryRepository extends DrizzleRepository<typeof enquiryEntity> {
   constructor(database: Database) {
@@ -19,12 +33,18 @@ export class EnquiryRepository extends DrizzleRepository<typeof enquiryEntity> {
     return inserted ?? entity;
   }
 
-  async FindLatestActive(transaction?: ITransaction): Promise<EnquiryEntity | undefined> {
+  async FindLatestActive(type: string | undefined, transaction?: ITransaction): Promise<EnquiryEntity | undefined> {
     const db = this.Db(transaction);
     const table = enquiryEntity;
     const activeMatch = eq(table.active, true);
+    const parts: SQL[] = [activeMatch];
+    if (type) {
+      const typeMatch = eq(table.type, type);
+      parts.push(typeMatch);
+    }
+    const where = and(...parts);
     const orderBy = desc(table.updated_at);
-    const rows = await db.select().from(table).where(activeMatch).orderBy(orderBy).limit(1);
+    const rows = await db.select().from(table).where(where).orderBy(orderBy).limit(1);
     return rows[0];
   }
 
@@ -32,6 +52,11 @@ export class EnquiryRepository extends DrizzleRepository<typeof enquiryEntity> {
     const table = enquiryEntity;
     const activeMatch = eq(table.active, true);
     const parts: SQL[] = [activeMatch];
+    const filters = parseFilters(input.filters);
+    if (filters?.type) {
+      const typeMatch = eq(table.type, EnquiryMapper.NormalizeType(String(filters.type)));
+      parts.push(typeMatch);
+    }
     if (input.searchTerm) {
       const term = `%${input.searchTerm}%`;
       const nameMatch = ilike(table.name, term);

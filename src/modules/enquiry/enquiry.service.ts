@@ -68,8 +68,9 @@ export class EnquiryService {
     return { data, total: page.total, skip, limit };
   }
 
-  async GetService(): Promise<Record<string, unknown> | null> {
-    const entity = await this.repository.FindLatestActive();
+  async GetService(type?: string): Promise<Record<string, unknown> | null> {
+    const normalized = type?.trim() ? EnquiryMapper.NormalizeType(type) : undefined;
+    const entity = await this.repository.FindLatestActive(normalized);
     if (!entity) {
       return null;
     }

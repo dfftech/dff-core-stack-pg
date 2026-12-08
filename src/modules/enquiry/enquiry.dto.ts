@@ -9,6 +9,7 @@ export class EnquiryDto {
     email: t.String(),
     phone: t.Optional(t.String()),
     summary: t.Optional(t.String()),
+    type: t.Optional(t.String()),
     fileUrl: t.Optional(t.String()),
     data: t.Optional(t.Record(t.String(), t.Any())),
     active: t.Optional(t.Boolean()),
@@ -19,11 +20,15 @@ export class EnquiryDto {
     order: t.Optional(t.String()),
   });
 
+  static readonly GetQuerySchema = t.Object({ type: t.Optional(t.String()) });
+
   static readonly IdParamsSchema = t.Object({ id: t.String() });
 }
 
 export type EnquirySaveDto = Static<typeof EnquiryDto.SaveSchema>;
 
 export type EnquirySearchDto = Static<typeof EnquiryDto.SearchSchema>;
+
+export type EnquiryGetQuery = Static<typeof EnquiryDto.GetQuerySchema>;
 
 export type EnquiryIdParams = Static<typeof EnquiryDto.IdParamsSchema>;

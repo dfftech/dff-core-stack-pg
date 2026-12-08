@@ -1,7 +1,7 @@
 import type { ResponseType } from "dff-util";
 import type { Elysia } from "elysia";
 import { LISTED_SUCCESSFULLY, SAVED_SUCCESSFULLY } from "shared-lib-pg";
-import { EnquiryDto, type EnquiryIdParams, type EnquirySaveDto, type EnquirySearchDto } from "./enquiry.dto.ts";
+import { EnquiryDto, type EnquiryGetQuery, type EnquiryIdParams, type EnquirySaveDto, type EnquirySearchDto } from "./enquiry.dto.ts";
 import type { EnquiryService } from "./enquiry.service.ts";
 
 const RETRIEVED_SUCCESSFULLY = "RETRIEVED_SUCCESSFULLY";
@@ -28,8 +28,8 @@ export class EnquiryController {
     return { data };
   }
 
-  async GetEnquiry(): Promise<ResponseType> {
-    const data = await this.service.GetService();
+  async GetEnquiry(context: { query: EnquiryGetQuery }): Promise<ResponseType> {
+    const data = await this.service.GetService(context.query.type);
     return { data, status: RETRIEVED_SUCCESSFULLY };
   }
 
@@ -41,9 +41,10 @@ export class EnquiryController {
     const saveOptions = { body: EnquiryDto.SaveSchema };
     const searchOptions = { body: EnquiryDto.SearchSchema };
     const entityOptions = { params: EnquiryDto.IdParamsSchema };
+    const getOptions = { query: EnquiryDto.GetQuerySchema };
     app.post("/enquiry-save", saveOptions, saveEnquiry);
     app.post("/enquiry-search", searchOptions, searchEnquiries);
     app.get("/enquiry-entity/:id", entityOptions, entityByIdEnquiry);
-    app.get("/enquiry-get", getEnquiry);
+    app.get("/enquiry-get", getOptions, getEnquiry);
   }
 }

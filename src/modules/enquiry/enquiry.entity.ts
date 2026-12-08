@@ -7,6 +7,7 @@ export const enquiryEntity = pgTable("enquiries", {
   name: varchar("name", { length: 255 }).notNull(),
   phone: varchar("phone", { length: 50 }),
   summary: text("summary"),
+  type: text("type").default("contact_us"),
   file_url: text("file_url"),
   data: jsonb("data").$type<Record<string, unknown>>(),
   created_by: varchar("created_by", { length: 255 }).notNull().default("System"),

@@ -85,6 +85,12 @@ export type ServiceConfig = {
 
   encryptKey: string;
 
+  /** Seconds after exp in which /jwt-regenerate still accepts the token. Keep equal to APISIX lifetime_grace_period. */
+  jwtGracePeriod: number;
+
+  /** Name of the HttpOnly cookie that carries the access token. */
+  tokenCookieName: string;
+
   mail: {
     user: string;
     pass: string;
@@ -119,6 +125,8 @@ export type ServiceConfig = {
 
 export const serviceConfig: ServiceConfig = {
   encryptKey: readRaw("ENCRYPT_KEY"),
+  jwtGracePeriod: parseNumber(readEnv("API_JWT_GRACE_PERIOD"), 900),
+  tokenCookieName: parseText(readEnv("API_TOKEN_COOKIE"), "token"),
   mail: {
     user: readRaw("MAIL_USER"),
     pass: readRaw("MAIL_PASS"),

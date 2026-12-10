@@ -1,6 +1,6 @@
 import { ConstKeys, type ResponseType } from "dff-util";
 import type { Elysia } from "elysia";
-import { LOADED_SUCCESSFULLY, token } from "shared-lib-pg";
+import { AppError, LOADED_SUCCESSFULLY, token } from "shared-lib-pg";
 import {
   JwtDto,
   type GenerateTokenRequest,
@@ -10,6 +10,7 @@ import {
   type VerifyTokenResponse,
 } from "./jwt.dto.ts";
 import { JwtService } from "./jwt.service.ts";
+import { setTokenCookie, type CookieJar } from "../../shared/token-cookie.ts";
 
 function toExpiresAt(exp?: number): string | undefined {
   if (!exp) return undefined;
@@ -79,11 +80,23 @@ export class JwtController {
     return { data, status: LOADED_SUCCESSFULLY };
   }
 
-  async RegenerateToken(): Promise<ResponseType> {
-    const jwtToken = token() as string;
-    const newToken = JwtService.RegenerateToken(jwtToken);
+  /**
+   * GET /jwt-regenerate: new token for the request token (cookie first, else Authorization) when it is signed by us
+   * and not past exp + grace period. The new token is also set as the HttpOnly cookie, so cookie and Bearer stay equal.
+   */
+  async RegenerateToken(context: { cookie: CookieJar }): Promise<ResponseType> {
+    const jwtToken = token();
+    let newToken: string;
+    try {
+      newToken = JwtService.RegenerateToken(jwtToken);
+    } catch {
+      // Missing, forged, past the grace period or past the max session age: the web app logs out on 401.
+      throw new AppError(ConstKeys.UNAUTHORIZED, 401);
+    }
     const session = JwtService.DecodeToken(newToken);
     const expiresIn = JwtService.ExpiresIn();
+    const cookieMaxAge = expiresIn + JwtService.GracePeriod();
+    setTokenCookie(context.cookie, newToken, cookieMaxAge);
     const now = new Date();
     const data: RegenerateTokenResponse = {
       token: newToken,

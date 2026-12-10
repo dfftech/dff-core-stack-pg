@@ -1,7 +1,7 @@
 {
   "name": "dff-core-stack-pg",
   "private": true,
-  "version": "0.4.1",
+  "version": "0.4.3",
   "description": "DFF core stack: Bun + Elysia 2 service on shared-lib-pg",
   "license": "MPL-2.0",
   "type": "module",
@@ -22,7 +22,7 @@
     "typescript": "5.9.3"
   },
   "dependencies": {
-    "dff-util": "1.5.0",
+    "dff-util": "1.5.4",
     "drizzle-orm": "0.45.4",
     "elysia": "2.0.0-rc.3",
     "fast-csv": "5.0.8",
@@ -30,7 +30,7 @@
     "marked": "18.2.0",
     "nodemailer": "10.5.0",
     "pg": "8.23.1",
-    "shared-lib-pg": "0.0.1",
+    "shared-lib-pg": "0.0.5",
     "typebox": "1.4.7"
   }
 }

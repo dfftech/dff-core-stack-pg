@@ -1,4 +1,4 @@
-import { logger, tenant_id } from "shared-lib-pg";
+import { logger, tenant_id, toViewMapper } from "shared-lib-pg";
 import { SETTING_BRANDING_COMPANY } from "../../shared/app-settings.ts";
 import type { AppSettingService } from "../app-setting/app-setting.service.ts";
 import type { LocaleBasicRow } from "../locale/locale.repository.ts";
@@ -28,7 +28,8 @@ export class UtilService {
       const localeCall = this.localeService.ActiveBasicService();
       const [company, locales] = await Promise.all([settingCall, localeCall]);
       const tenant = this.Tenant();
-      return { ...company, tenant, locales };
+      const data = toViewMapper({ ...company, tenant, locales });
+      return data;
     } catch (error) {
       log.error(`Failed to load company details: ${error}`);
       throw error;

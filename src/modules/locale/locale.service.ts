@@ -3,7 +3,7 @@ import { AppError, logger, session_user } from "shared-lib-pg";
 import type { LocaleSaveDto, LocaleSearchDto } from "./locale.dto.ts";
 import type { LocaleEntity } from "./locale.entity.ts";
 import { LocaleMapper } from "./locale.mapper.ts";
-import type { LocaleRepository } from "./locale.repository.ts";
+import type { LocaleBasicRow, LocaleRepository } from "./locale.repository.ts";
 
 const LANG_PATTERN = /^[a-zA-Z]{2}-[a-zA-Z]{2}$/;
 
@@ -28,6 +28,10 @@ export class LocaleService {
       return null;
     }
     return LocaleMapper.ToView(entity);
+  }
+
+  async ActiveBasicService(): Promise<LocaleBasicRow[]> {
+    return this.repository.FindActiveBasic();
   }
 
   SaveValidation(dto: LocaleSaveDto): string | null {

@@ -5,6 +5,7 @@ export const SETTING_SMTP = "integration_smtp";
 export const SETTING_S3_PUBLIC = "integration_s3_public";
 export const SETTING_S3_PRIVATE = "integration_s3_private";
 export const SETTING_S3 = SETTING_S3_PUBLIC;
+export const SETTING_BRANDING_COMPANY = "branding_company";
 
 export async function loadAppSetting(id: string): Promise<Record<string, unknown>> {
   const db = session_db() as { $client?: Pool } | undefined;
@@ -36,3 +37,4 @@ export function settingNumber(
   const n = Number(text);
   return Number.isFinite(n) ? n : fallback;
 }
+

@@ -246,8 +246,15 @@ Table `locales`. Save `{ "id": "en-US" }` and `LangCountryCode` fills name, coun
 Typical seed locales are `en-US`, `en-CA`, `ar-SA`, `hi-IN` (seeds are not in this repository). Any locale known to dff-util can be saved.
 
 ---
+## Util
+- `GET /company-details` returns the `data` of the `branding_company` app setting (no `id`, no audit fields), a `tenant` field (from `tenant_id()`, i.e. the `x-tenant-id` header), plus a `locales` array of active locales (`id`, `lang`, `country`, `name`, `dir`, `locale`, `active`; no audit fields). The two reads run in parallel with `Promise.all`. A missing or inactive setting gives only `locales`.
+```json
+{ "data": { "app_name": "...", "company_name": "...", "logo_url": "...", "tenant": "local", "locales": [{ "id": "en-US", "lang": "en", "country": "US", "name": "English (US)", "dir": "ltr", "locale": "English", "active": true }] } }
+```
 
+---
 ## Site content
+
 
 Table `site_contents` (privacy policy, terms, about us, etc.). Content is **Markdown only**: `content` is a `TEXT` column holding the Markdown string (put the title in a `# Heading`). HTML tags are rejected with `INVALID_SITE_CONTENT_MARKDOWN`.
 

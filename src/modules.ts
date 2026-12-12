@@ -60,3 +60,4 @@ export const MODULES: ModuleDefinition[] = [
   { name: "translation", module: TranslationModule },
   { name: "upload-file", module: UploadFileModule },
 ];
+
